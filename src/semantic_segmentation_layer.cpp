@@ -70,17 +70,29 @@ void SemanticSegmentationLayer::onInitialize()
     expected_update_rate, tile_map_decay_time;
   bool track_unknown_space, visualize_tile_map;
 
-  nav2::declare_parameter_if_not_declared(node, name_ + "." + "enabled", rclcpp::ParameterValue(true));
-  nav2::declare_parameter_if_not_declared(node, name_ + "." + "combination_method", rclcpp::ParameterValue(1));
-  nav2::declare_parameter_if_not_declared(node, name_ + "." + "observation_sources", rclcpp::ParameterValue(std::string("")));
-  nav2::declare_parameter_if_not_declared(node, name_ + "." + "publish_debug_topics", rclcpp::ParameterValue(false));
-  nav2::declare_parameter_if_not_declared(node, name_ + "." + "use_approximate_time_sync", rclcpp::ParameterValue(true));
-  nav2::declare_parameter_if_not_declared(node, name_ + "." + "sensor_data_depth", rclcpp::ParameterValue(10));
+  // Jazzy's Layer no longer records declared names (no declareParameter/local_params_),
+  // so keep our own list: the parameters callback runs on the costmap node and sees
+  // every other layer's parameters too.
+  auto declareOwned = [&](const std::string& full_name, const rclcpp::ParameterValue& value) {
+    nav2::declare_parameter_if_not_declared(node, full_name, value);
+    owned_params_.insert(full_name);
+  };
+
+  declareOwned(name_ + "." + "enabled", rclcpp::ParameterValue(true));
+  declareOwned(name_ + "." + "combination_method", rclcpp::ParameterValue(1));
+  declareOwned(name_ + "." + "observation_sources", rclcpp::ParameterValue(std::string("")));
+  declareOwned(name_ + "." + "publish_debug_topics", rclcpp::ParameterValue(false));
+  declareOwned(name_ + "." + "use_approximate_time_sync", rclcpp::ParameterValue(true));
+  declareOwned(name_ + "." + "sensor_data_depth", rclcpp::ParameterValue(10));
+  declareOwned(name_ + "." + "clear_tile_maps_on_reset", rclcpp::ParameterValue(false));
+  declareOwned(name_ + "." + "clear_decayed_tiles", rclcpp::ParameterValue(false));
 
   node->get_parameter(name_ + "." + "enabled", enabled_);
   node->get_parameter(name_ + "." + "combination_method", combination_method_);
   node->get_parameter(name_ + "." + "use_approximate_time_sync", use_approximate_time_sync_);
   node->get_parameter(name_ + "." + "sensor_data_depth", sensor_data_depth_);
+  node->get_parameter(name_ + "." + "clear_tile_maps_on_reset", clear_tile_maps_on_reset_);
+  node->get_parameter(name_ + "." + "clear_decayed_tiles", clear_decayed_tiles_);
   node->get_parameter("track_unknown_space", track_unknown_space);
   node->get_parameter("transform_tolerance", transform_tolerance);  
 
@@ -103,23 +115,23 @@ void SemanticSegmentationLayer::onInitialize()
   std::string source;
 
   while (ss >> source) {
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "segmentation_topic", rclcpp::ParameterValue(""));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "confidence_topic", rclcpp::ParameterValue(""));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "labels_topic", rclcpp::ParameterValue(""));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "pointcloud_topic", rclcpp::ParameterValue(""));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "observation_persistence", rclcpp::ParameterValue(0.0));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "expected_update_rate", rclcpp::ParameterValue(0.0));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "class_types", rclcpp::ParameterValue(std::vector<std::string>({})));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "max_obstacle_distance", rclcpp::ParameterValue(5.0));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "min_obstacle_distance", rclcpp::ParameterValue(0.3));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "tile_map_decay_time", rclcpp::ParameterValue(5.0));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "visualize_tile_map", rclcpp::ParameterValue(false));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "use_cost_selection", rclcpp::ParameterValue(true));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "camera_horizontal_fov", rclcpp::ParameterValue(1.52));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "camera_vertical_fov", rclcpp::ParameterValue(1.01));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "fov_decay_time", rclcpp::ParameterValue(-1.0));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "outside_fov_decay_time", rclcpp::ParameterValue(-1.0));
-    nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + "visualize_frustum_fov", rclcpp::ParameterValue(false));
+    declareOwned(name_ + "." + source + "." + "segmentation_topic", rclcpp::ParameterValue(""));
+    declareOwned(name_ + "." + source + "." + "confidence_topic", rclcpp::ParameterValue(""));
+    declareOwned(name_ + "." + source + "." + "labels_topic", rclcpp::ParameterValue(""));
+    declareOwned(name_ + "." + source + "." + "pointcloud_topic", rclcpp::ParameterValue(""));
+    declareOwned(name_ + "." + source + "." + "observation_persistence", rclcpp::ParameterValue(0.0));
+    declareOwned(name_ + "." + source + "." + "expected_update_rate", rclcpp::ParameterValue(0.0));
+    declareOwned(name_ + "." + source + "." + "class_types", rclcpp::ParameterValue(std::vector<std::string>({})));
+    declareOwned(name_ + "." + source + "." + "max_obstacle_distance", rclcpp::ParameterValue(5.0));
+    declareOwned(name_ + "." + source + "." + "min_obstacle_distance", rclcpp::ParameterValue(0.3));
+    declareOwned(name_ + "." + source + "." + "tile_map_decay_time", rclcpp::ParameterValue(5.0));
+    declareOwned(name_ + "." + source + "." + "visualize_tile_map", rclcpp::ParameterValue(false));
+    declareOwned(name_ + "." + source + "." + "use_cost_selection", rclcpp::ParameterValue(true));
+    declareOwned(name_ + "." + source + "." + "camera_horizontal_fov", rclcpp::ParameterValue(1.52));
+    declareOwned(name_ + "." + source + "." + "camera_vertical_fov", rclcpp::ParameterValue(1.01));
+    declareOwned(name_ + "." + source + "." + "fov_decay_time", rclcpp::ParameterValue(-1.0));
+    declareOwned(name_ + "." + source + "." + "outside_fov_decay_time", rclcpp::ParameterValue(-1.0));
+    declareOwned(name_ + "." + source + "." + "visualize_frustum_fov", rclcpp::ParameterValue(false));
 
     node->get_parameter(name_ + "." + source + "." + "segmentation_topic", segmentation_topic);
     node->get_parameter(name_ + "." + source + "." + "confidence_topic", confidence_topic);
@@ -154,12 +166,12 @@ void SemanticSegmentationLayer::onInitialize()
     for (auto& class_type : class_types_string)
     {
       std::vector<std::string> classes_ids;
-      nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + class_type + ".classes", rclcpp::ParameterValue(std::vector<std::string>({})));
-      nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + class_type + ".base_cost", rclcpp::ParameterValue(0));
-      nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + class_type + ".max_cost", rclcpp::ParameterValue(0));
-      nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + class_type + ".mark_confidence", rclcpp::ParameterValue(0));
-      nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + class_type + ".samples_to_max_cost", rclcpp::ParameterValue(0));
-      nav2::declare_parameter_if_not_declared(node, name_ + "." + source + "." + class_type + ".dominant_priority", rclcpp::ParameterValue(false));
+      declareOwned(name_ + "." + source + "." + class_type + ".classes", rclcpp::ParameterValue(std::vector<std::string>({})));
+      declareOwned(name_ + "." + source + "." + class_type + ".base_cost", rclcpp::ParameterValue(0));
+      declareOwned(name_ + "." + source + "." + class_type + ".max_cost", rclcpp::ParameterValue(0));
+      declareOwned(name_ + "." + source + "." + class_type + ".mark_confidence", rclcpp::ParameterValue(0));
+      declareOwned(name_ + "." + source + "." + class_type + ".samples_to_max_cost", rclcpp::ParameterValue(0));
+      declareOwned(name_ + "." + source + "." + class_type + ".dominant_priority", rclcpp::ParameterValue(false));
       
       node->get_parameter(name_ + "." + source + "." + class_type + ".classes", classes_ids);
       if (classes_ids.empty())
@@ -320,6 +332,8 @@ void SemanticSegmentationLayer::onInitialize()
     }
   }
 
+  updateRemovedTileTracking();
+
   dyn_params_handler_ = node->add_on_set_parameters_callback(
     std::bind(
       &SemanticSegmentationLayer::dynamicParametersCallback,
@@ -361,6 +375,16 @@ void SemanticSegmentationLayer::updateBounds(double robot_x, double robot_y, dou
     return;
   }
 
+  // Live tiles only, as STVL: purged tiles are touched so the master drops them.
+  if (clear_decayed_tiles_) {
+    resetMaps();
+    if (touch_whole_layer_) {
+      touch(getOriginX(), getOriginY(), min_x, min_y, max_x, max_y);
+      touch(getOriginX() + getSizeInMetersX(), getOriginY() + getSizeInMetersY(), min_x, min_y, max_x, max_y);
+      touch_whole_layer_ = false;
+    }
+  }
+
   // Process each tile map one at a time
   for (auto& tile_map_pair : segmentation_tile_maps)
   {
@@ -369,6 +393,10 @@ void SemanticSegmentationLayer::updateBounds(double robot_x, double robot_y, dou
     
     // Purge old observations in updateBounds before computing costs to ensure the costmap accurately reflects the current state after decay, maintaining consistency between the buffer and the costmap.
     tile_map_pair.first->purgeOldObservations(current_time);
+    for (const auto& removed : tile_map_pair.first->takeRemovedTiles()) {
+      const TileWorldXY world = tile_map_pair.first->indexToWorld(removed.x, removed.y);
+      touch(world.x, world.y, min_x, min_y, max_x, max_y);
+    }
         
     for(auto& tile: *tile_map_pair.first)
     {
@@ -527,9 +555,30 @@ void SemanticSegmentationLayer::syncSegmConfPointcloudCb(const std::shared_ptr<c
     buffer->unlock();
 }
 
+void SemanticSegmentationLayer::updateRemovedTileTracking()
+{
+  const bool track = enabled_ && clear_decayed_tiles_;
+  // Cells painted while untracked can only leave the master grid through one full touch
+  touch_whole_layer_ = track;
+  for (auto& buffer : segmentation_buffers_) {
+    buffer->lock();
+    buffer->getSegmentationTileMap()->setTrackRemovedTiles(track);
+    buffer->unlock();
+  }
+}
+
 void SemanticSegmentationLayer::reset()
 {
+  std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
   resetMaps();
+  // Live tiles repaint the costmap on every update, so a reset that keeps them lasts one cycle
+  if (clear_tile_maps_on_reset_) {
+    for (auto& buffer : segmentation_buffers_) {
+      buffer->lock();
+      buffer->getSegmentationTileMap()->clear();
+      buffer->unlock();
+    }
+  }
   current_ = false;
   was_reset_ = true;
 }
@@ -548,89 +597,156 @@ bool SemanticSegmentationLayer::getSegmentationTileMaps(
   return current;
 }
 
-  rcl_interfaces::msg::SetParametersResult
+bool SemanticSegmentationLayer::isDynamicBoolParameter(const std::string& name) const
+{
+  if (name == name_ + "." + "enabled" || name == name_ + "." + "clear_tile_maps_on_reset" ||
+      name == name_ + "." + "clear_decayed_tiles")
+  {
+    return true;
+  }
+  // dominant_priority is per source and per class type, so build every name it
+  // could have and compare them whole.
+  for (const auto& buffer : segmentation_buffers_) {
+    for (const auto& class_type : buffer->getClassTypes()) {
+      if (name == name_ + "." + buffer->getBufferSource() + "." + class_type + ".dominant_priority") {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void SemanticSegmentationLayer::updateBoolParameter(const rclcpp::Parameter& parameter)
+{
+  const auto& name = parameter.get_name();
+  if (name == name_ + "." + "enabled") {
+    enabled_ = parameter.as_bool();
+    updateRemovedTileTracking();
+    return;
+  }
+  if (name == name_ + "." + "clear_tile_maps_on_reset") {
+    clear_tile_maps_on_reset_ = parameter.as_bool();
+    return;
+  }
+  if (name == name_ + "." + "clear_decayed_tiles") {
+    clear_decayed_tiles_ = parameter.as_bool();
+    updateRemovedTileTracking();
+    return;
+  }
+  for (auto& buffer : segmentation_buffers_) {
+    for (auto& class_type : buffer->getClassTypes()) {
+      if (name != name_ + "." + buffer->getBufferSource() + "." + class_type + ".dominant_priority") {
+        continue;
+      }
+      for (auto& class_name : buffer->getClassNamesForType(class_type)) {
+        if (!buffer->hasClassName(class_name)) {
+          RCLCPP_WARN(logger_,
+                      "Ignoring %s: class '%s' is not known yet, the labelinfo topic has not "
+                      "been received. Set it again once segmentation is running.",
+                      name.c_str(), class_name.c_str());
+          continue;
+        }
+        CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
+        cost_params.dominant_priority = parameter.as_bool();
+        buffer->updateClassMap(class_name, cost_params);
+      }
+    }
+  }
+}
+
+rcl_interfaces::msg::SetParametersResult
 SemanticSegmentationLayer::dynamicParametersCallback(
   std::vector<rclcpp::Parameter> parameters)
 {
   std::lock_guard<Costmap2D::mutex_t> guard(*getMutex());
   auto result = rcl_interfaces::msg::SetParametersResult();
-  for (auto parameter : parameters) {
-    const auto & type = parameter.get_type();
-    const auto & name = parameter.get_name();
+  result.successful = true;
+
+  // Validate the whole batch before touching anything: a rejected set must leave the
+  // layer exactly as it was.
+  for (const auto& parameter : parameters) {
+    const auto& name = parameter.get_name();
+    if (parameter.get_type() == rclcpp::ParameterType::PARAMETER_BOOL && owned_params_.count(name) &&
+        !isDynamicBoolParameter(name))
+    {
+      // Load time only. Rejecting keeps them from reading back as changed while the
+      // layer still uses the startup value.
+      result.successful = false;
+      result.reason = name + " is not a dynamic parameter of this layer";
+      return result;
+    }
+  }
+
+  // Applies `update` to the cost of every class of `class_type` in `buffer`, skipping the
+  // classes the labelinfo topic has not announced yet: their lookup would throw.
+  auto updateClassCosts = [this](const SegmentationBuffer::SharedPtr& buffer, const std::string& class_type,
+                                 const std::string& param_name,
+                                 const std::function<void(CostHeuristicParams&)>& update) {
+    for (auto& class_name : buffer->getClassNamesForType(class_type)) {
+      if (!buffer->hasClassName(class_name)) {
+        RCLCPP_WARN(logger_,
+                    "Ignoring %s: class '%s' is not known yet, the labelinfo topic has not "
+                    "been received. Set it again once segmentation is running.",
+                    param_name.c_str(), class_name.c_str());
+        continue;
+      }
+      CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
+      update(cost_params);
+      buffer->updateClassMap(class_name, cost_params);
+    }
+  };
+
+  for (const auto& parameter : parameters) {
+    const auto& type = parameter.get_type();
+    const auto& name = parameter.get_name();
 
     if (type == rclcpp::ParameterType::PARAMETER_BOOL) {
-      if (name == name_ + "." + "enabled") {
-        enabled_ = parameter.as_bool();
-      }
+      updateBoolParameter(parameter);
+      continue;
     }
 
-    std::stringstream ss(topics_string_);
-    std::string source;
-    while (ss >> source) {
+    for (auto& buffer : segmentation_buffers_) {
+      const std::string prefix = name_ + "." + buffer->getBufferSource() + ".";
+      if (name.rfind(prefix, 0) != 0) {
+        continue;
+      }
+      const std::string field = name.substr(prefix.size());
+
       if (type == rclcpp::ParameterType::PARAMETER_DOUBLE) {
-        if (name == name_ + "." + source + "." + "max_obstacle_distance") {
-          for (auto & buffer : segmentation_buffers_) {
-            if (buffer->getBufferSource() == source) {
-              buffer->setMaxObstacleDistance(parameter.as_double());
-            }
-          }
-        } else if (name == name_ + "." + source + "." + "min_obstacle_distance") {
-          for (auto & buffer : segmentation_buffers_) {
-            if (buffer->getBufferSource() == source) {
-              buffer->setMinObstacleDistance(parameter.as_double());
-            }
-          }
+        const double value = parameter.as_double();
+        // The buffer reads these while it holds its own lock
+        buffer->lock();
+        if (field == "max_obstacle_distance") {
+          buffer->setMaxObstacleDistance(value);
+        } else if (field == "min_obstacle_distance") {
+          buffer->setMinObstacleDistance(value);
+        } else if (field == "tile_map_decay_time") {
+          buffer->setTileMapDecayTime(value);
+        } else if (field == "fov_decay_time") {
+          buffer->setFovInsideDecayTime(value);
+        } else if (field == "outside_fov_decay_time") {
+          buffer->setFovOutsideDecayTime(value);
         }
+        buffer->unlock();
       } else if (type == rclcpp::ParameterType::PARAMETER_INTEGER) {
-        for(auto & buffer : segmentation_buffers_) {
-          if (buffer->getBufferSource() == source) {
-            for(auto & class_type : buffer->getClassTypes()){
-              // Get class names from buffer instead of reading parameter
-              auto class_names_for_type = buffer->getClassNamesForType(class_type);
-              
-              if (name == name_ + "." + source +  "." + class_type + "." + "base_cost") {
-                for(auto & class_name : class_names_for_type){
-                  CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
-                  cost_params.base_cost = parameter.as_int();
-                  buffer->updateClassMap(class_name, cost_params);
-                }
-              }
-              if (name == name_ + "." + source +  "." + class_type + "." + "max_cost") {
-                for(auto & class_name : class_names_for_type){
-                  CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
-                  cost_params.max_cost = parameter.as_int();
-                  buffer->updateClassMap(class_name, cost_params);
-                }
-              }
-              if (name == name_ + "." + source +  "." + class_type + "." + "mark_confidence") {
-                for(auto & class_name : class_names_for_type){
-                  CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
-                  cost_params.mark_confidence = parameter.as_int();
-                  buffer->updateClassMap(class_name, cost_params);
-                }
-              }
-              if (name == name_ + "." + source +  "." + class_type + "." + "samples_to_max_cost") {
-                for(auto & class_name : class_names_for_type){
-                  CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
-                  cost_params.samples_to_max_cost = parameter.as_int();
-                  buffer->updateClassMap(class_name, cost_params);
-                }
-              }
-              if (name == name_ + "." + source +  "." + class_type + ".dominant_priority") {
-                for(auto & class_name : class_names_for_type){
-                  CostHeuristicParams cost_params = buffer->getCostForClassName(class_name);
-                  cost_params.dominant_priority = parameter.as_bool();
-                  buffer->updateClassMap(class_name, cost_params);
-                }
-              }
-            }
+        const int value = static_cast<int>(parameter.as_int());
+        for (auto& class_type : buffer->getClassTypes()) {
+          if (field == class_type + ".base_cost") {
+            updateClassCosts(buffer, class_type, name, [value](CostHeuristicParams& c) { c.base_cost = value; });
+          } else if (field == class_type + ".max_cost") {
+            updateClassCosts(buffer, class_type, name, [value](CostHeuristicParams& c) { c.max_cost = value; });
+          } else if (field == class_type + ".mark_confidence") {
+            updateClassCosts(buffer, class_type, name,
+                             [value](CostHeuristicParams& c) { c.mark_confidence = value; });
+          } else if (field == class_type + ".samples_to_max_cost") {
+            updateClassCosts(buffer, class_type, name,
+                             [value](CostHeuristicParams& c) { c.samples_to_max_cost = value; });
           }
         }
       }
     }
   }
 
-  result.successful = true;
   return result;
 }
 

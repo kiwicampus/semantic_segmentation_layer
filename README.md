@@ -97,6 +97,8 @@ Below is a sample configuration for the plugin with the more relevant parameters
 semantic_segmentation_layer:
   plugin: "semantic_segmentation_layer::SemanticSegmentationLayer"
   enabled: True
+  clear_tile_maps_on_reset: False  # If true, a costmap reset also drops the observations held in the tile maps, so the cleared cells stay clear
+  clear_decayed_tiles: False       # If true, cells whose tile decayed are removed from the costmap instead of keeping their last cost
   observation_sources: camera
   camera:
     segmentation_topic: "/segmentation/mask"
@@ -128,6 +130,8 @@ semantic_segmentation_layer:
       samples_to_max_cost: 0    # Number of observations needed to apply max_cost
       dominant_priority: False  # If true, this class immediately becomes dominant and clears all other class queues from the tile
 ```
+
+These parameters can be changed at runtime: `enabled`, `clear_tile_maps_on_reset`, `clear_decayed_tiles`, and per source `max_obstacle_distance`, `min_obstacle_distance`, `tile_map_decay_time`, `fov_decay_time`, `outside_fov_decay_time` and every class type's `base_cost`, `max_cost`, `mark_confidence`, `samples_to_max_cost` and `dominant_priority`. Cost changes made before the labels topic is received are ignored with a warning. Setting any other bool parameter of the layer at runtime is rejected, since it is only read at startup.
 
 ## Authors
 

@@ -40,6 +40,7 @@
 
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 
 #include "rclcpp/rclcpp.hpp"
@@ -139,6 +140,24 @@ class SemanticSegmentationLayer : public nav2_costmap_2d::CostmapLayer
     rcl_interfaces::msg::SetParametersResult dynamicParametersCallback(std::vector<rclcpp::Parameter> parameters);
 
    private:
+    /**
+     * @brief Purged tiles are only tracked while the layer paints with clear_decayed_tiles, so they never pile up
+     */
+    void updateRemovedTileTracking();
+
+    /**
+     * @brief Whether a bool parameter of this layer can change at runtime
+     *
+     * enabled, clear_tile_maps_on_reset, clear_decayed_tiles and every
+     * <source>.<class_type>.dominant_priority are; the rest are load time only.
+     */
+    bool isDynamicBoolParameter(const std::string& name) const;
+
+    /**
+     * @brief Applies a runtime change of one of the dynamic bool parameters
+     */
+    void updateBoolParameter(const rclcpp::Parameter& parameter);
+
     void syncSegmPointcloudCb(const std::shared_ptr<const sensor_msgs::msg::Image>& segmentation,
                               const std::shared_ptr<const sensor_msgs::msg::PointCloud2>& pointcloud,
                               const std::shared_ptr<semantic_segmentation_layer::SegmentationBuffer>& buffer);
@@ -189,11 +208,18 @@ class SemanticSegmentationLayer : public nav2_costmap_2d::CostmapLayer
     std::string global_frame_;
     std::string topics_string_;
 
+    // Full names of the parameters this layer declared. The callback runs on
+    // the costmap node, so it also sees every other layer's parameters.
+    std::unordered_set<std::string> owned_params_;
+
     std::map<std::string, uint8_t> class_map_;
 
     bool rolling_window_;
     bool was_reset_;
     bool use_approximate_time_sync_;
+    bool clear_tile_maps_on_reset_;
+    bool clear_decayed_tiles_;
+    bool touch_whole_layer_ = false;
     int sensor_data_depth_;
     int combination_method_;
 };

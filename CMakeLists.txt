@@ -80,6 +80,10 @@ pluginlib_export_plugin_description_file(nav2_costmap_2d costmap_plugins.xml)
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   ament_lint_auto_find_test_dependencies()
+
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_segmentation_tile_map test/test_segmentation_tile_map.cpp)
+  target_link_libraries(test_segmentation_tile_map semantic_segmentation_layer)
 endif()
 
 ament_package()
